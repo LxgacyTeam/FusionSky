@@ -1,3 +1,4 @@
+using BigCityLegacy.Api;
 using System;
 using BepInEx;
 using BepInEx.Logging;
@@ -10,10 +11,35 @@ using UnityEngine.Rendering;
 namespace DynamicSky
 {
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
-    [BepInDependency("com.bigcitylegacy.baseplugin", "1.4.2")]
-    public sealed partial class Plugin : BaseUnityPlugin
+    [BepInDependency("com.bigcitylegacy.baseplugin", "1.5.0")]
+    [LegacyPluginApi(1, LegacyPluginFeatureLevel.ClientOnly)]
+    [LegacyPluginActivation(RequiresRestart = false)]
+    public sealed partial class Plugin : BaseUnityPlugin, ILegacyPluginActivation
     {
-        public const string PluginVersion = "0.7.1";
+        private ILegacyPluginContext api;
+        private BepInEx.Configuration.ConfigEntry<bool> activation;
+        private bool active;
+        public bool IsEnabled => active;
+        private bool initialized;
+        public void Enable() => SetActivation(true);
+        public void Disable() => SetActivation(false);
+
+        private void SetActivation(bool value)
+        {
+            if (!initialized || active == value) return;
+            ApplyActivation(value);
+            activation.Value = value;
+        }
+
+        private void ApplyActivation(bool value)
+        {
+            bool previous = active;
+            active = value;
+            try { OnActivationChanged(value); }
+            catch { active = previous; throw; }
+        }
+
+        public const string PluginVersion = "0.7.2";
         public const string PluginGuid = "com.bigcitylegacy.fusionsky";
         public const string PluginName = "FusionSky";
 
@@ -33,24 +59,38 @@ namespace DynamicSky
         private LegacyUIScrollView scroll;
         private LegacyBclBlur backdrop;
         private readonly LegacyUIAnimationSettings animations=new LegacyUIAnimationSettings();
-        private readonly SkyTheme theme=new SkyTheme();
+        private SkyTheme theme;
         private Tab tab;
         private int advancedTab;
         private bool supported;
         private void Awake()
         {
+            api = LegacyPluginApi.CreateContext(this);
+            activation = api.Settings.Bind("Activation", "Enabled", true);
+            if (api.IsDedicatedServer) return;
+
             Log=Logger;
-            if(IsDedicated() || SystemInfo.graphicsDeviceType==GraphicsDeviceType.Null) { enabled=false;return; }
-            if(Application.version.Trim()!="9.4") { Logger.LogWarning($"{PluginName} requires MadOut2 PC 9.4");enabled=false;return; }
+            if(SystemInfo.graphicsDeviceType==GraphicsDeviceType.Null) return;
+            if(Application.version.Trim()!="9.4") { Logger.LogWarning($"{PluginName} requires MadOut2 PC 9.4");return; }
+
+            api.UI.RegisterHotkey("menu", "FusionSky controls", ToggleMenu, KeyCode.LeftAlt, KeyCode.G);
+            api.UI.RegisterLauncher("FusionSky", ToggleMenu);
+            initialized = true;
+            ApplyActivation(activation.Value);
+        }
+
+        private void OnActivationChanged(bool value)
+        {
+            if (!value) { Cleanup(); return; }
             try
             {
+                theme = new SkyTheme();
                 Runtime = new SkyRuntime(new Options(Config));
                 LegacyInput.Init();
                 backdrop=LegacyBclBlur.Create(gameObject);
                 window = new LegacyUIWindow(SkyText.Title, new Rect(36,120,560,650), new LegacyUIWindowOptions
                 {
                     ShowCloseButton=true,
-                    RightHint=Options.MenuShortcut,
                     PlayerPrefsKey="FusionSky.Window",
                     BackdropBlur=true,
                     InputBlockMode=LegacyUIInputBlockMode.Window,
@@ -62,9 +102,9 @@ namespace DynamicSky
                 harmony = new Harmony(PluginGuid);
                 harmony.PatchAll(typeof(Plugin).Assembly);
                 supported = true;
-                Logger.LogInfo(PluginName + " " + PluginVersion + " loaded. " + Options.MenuShortcut + " opens environment controls.");
+                Logger.LogInfo(PluginName + " " + PluginVersion + " loaded.");
             }
-            catch(Exception error) { Cleanup();enabled=false;Logger.LogError(error); }
+            catch { Cleanup(); throw; }
         }
         internal static bool IsDedicated()
         {
@@ -77,7 +117,6 @@ namespace DynamicSky
             if(!supported || Runtime==null)return;
             try
             {
-                if(AltHeld && Input.GetKeyDown(KeyCode.G) && !NetChat.nowTyping && LegacyHelpers.IsGameplayRunning && hVR.me && hVR.me.cursor)SetWindow(!windowOpen);
                 if(windowOpen && (Input.GetKeyDown(KeyCode.Escape) || !LegacyHelpers.IsGameplayRunning || !hVR.me || !hVR.me.cursor))SetWindow(false);
                 Runtime.Tick();
                 TickSavedPresets();
@@ -85,10 +124,15 @@ namespace DynamicSky
             catch(Exception error)
             {
                 Logger.LogError($"{PluginName} stopped; restoring previous weather: " + error);
-                Cleanup();enabled=false;
+                Cleanup();
+                active = false;
             }
         }
-        internal static bool AltHeld => Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+        private void ToggleMenu()
+        {
+            if (active && supported && !NetChat.nowTyping && LegacyHelpers.IsGameplayRunning && hVR.me && hVR.me.cursor)
+                SetWindow(!windowOpen);
+        }
 
         private void SetWindow(bool value)
         {
@@ -307,7 +351,9 @@ namespace DynamicSky
         private void Changed() { Runtime.Options.Dirty();Activate();if(Runtime.IsActive)Runtime.Apply(true); }
         private void Activate() { if(!Runtime.IsActive) { Runtime.EnsureRegistered();Runtime.SelectDynamic(); } }
         private void OnApplicationFocus(bool focus) { if(!focus && windowOpen)SetWindow(false); }
-        private void OnDestroy() { Cleanup(); }
+        private void OnDestroy() {
+            api?.Dispose();
+ Cleanup(); }
         private void Cleanup()
         {
             SetWindow(false);
@@ -315,9 +361,11 @@ namespace DynamicSky
             finally
             {
                 Runtime=null;supported=false;harmony?.UnpatchSelf();harmony=null;
-                theme.Destroy();
+                theme?.Destroy();
+                theme = null;
                 if(backdrop)Destroy(backdrop);backdrop=null;
             }
         }
-    }
+
+}
 }

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 	<!-- MadOut2 PC 9.4 / Unity 2019.1.8f1 / BepInEx 5. No game DLLs are redistributed. -->
 	<PropertyGroup>
 		<TargetFramework>net472</TargetFramework>
@@ -10,7 +10,7 @@
 		<Nullable>disable</Nullable>
 		<AssemblyName>FusionSky</AssemblyName>
 		<RootNamespace>FusionSky</RootNamespace>
-		<Version>0.7.1</Version>
+		<Version>0.7.2</Version>
 		<Authors>LegacyTeam</Authors>
 		<OutputPath>bin\$(Configuration)\</OutputPath>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>

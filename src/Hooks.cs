@@ -108,28 +108,7 @@ namespace DynamicSky
             if(__state && runtime!=null && runtime.IsActive)runtime.Lights.AfterStreetUpdate(__state,runtime.Options);
         }
     }
-    [HarmonyPatch]
-    internal static class WeatherHotkeyPatch
-    {
-        internal static MethodBase TargetMethod() =>
-            AccessTools.Method(AccessTools.TypeByName("LegacyHotkeys"),"Update");
 
-        private static bool Prepare() => TargetMethod()!=null;
-
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
-        {
-            var original=AccessTools.Method(typeof(Input),nameof(Input.GetKeyDown),new[]{typeof(KeyCode)});
-            var filtered=AccessTools.Method(typeof(WeatherHotkeyPatch),nameof(WeatherKeyDown));
-            foreach(var instruction in instructions)
-            {
-                if(instruction.Calls(original))instruction.operand=filtered;
-                yield return instruction;
-            }
-        }
-
-        private static bool WeatherKeyDown(KeyCode key) =>
-            (key!=KeyCode.F5 || !Plugin.AltHeld) && Input.GetKeyDown(key);
-    }
 
     [HarmonyPatch(typeof(CarLight),"FixedUpdate")]
     internal static class HeadlightFadePatch
